@@ -203,6 +203,21 @@ export ALLOWED_MODELS=llama3.1
 python server.py
 ```
 
+### Grounded mode
+
+By default the model chooses its tools and writes an answer even when adaptive retrieval abstains. To have the server enforce "answer from uploaded documents or abstain" on every query:
+
+```bash
+export RIGOROUSRAG_GROUNDED_MODE=strict
+# optional, after labelling development questions:
+python scripts/fit_abstention_calibrator.py --input dev.jsonl --output calibration.json --owner-id local-user
+export RIGOROUSRAG_CALIBRATOR_PATH=calibration.json
+```
+
+In this mode web, academic-index and scientific tools are not used. Without a calibration file the gate is a hand-set heuristic. A cited passage is not proof that the claim is correct. The uncalibrated gate needs corroboration and can refuse a question whose answer sits in a single short passage, so calibrate before relying on it.
+
+End-to-end multi-hop evaluation: `python scripts/run_multihop_eval.py --input hotpot.json --dataset hotpotqa --output-dir runs/hotpot` (use a throwaway data directory).
+
 ## Run
 
 ```bash

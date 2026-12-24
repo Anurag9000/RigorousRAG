@@ -51,6 +51,7 @@ os.environ["MAX_PENDING_TOOL_TASKS"] = str(max(_PENDING_TOOLS, _TOOL_WORKERS))
 
 import search_agent_legacy as _implementation
 
+from tools.grounded_answering import grounded_mode_enabled, run_grounded
 from tools.security import normalize_owner_id
 
 if not hasattr(_implementation, "_boundary_original_validate_schema_value"):
@@ -345,6 +346,16 @@ class _SearchAgentBoundary(_original_search_agent):
             return _implementation.AgentAnswer(
                 answer="The query exceeds the 20,000-character limit."
             )
+        if grounded_mode_enabled():
+            answer = run_grounded(self, query)
+            _implementation.log_agent_run(
+                query,
+                time.monotonic() - started,
+                len(answer.citations),
+                success=not answer.metadata.get("error_type"),
+                owner_id=self.owner_id,
+            )
+            return answer
         if self.client is None:
             answer = self._fallback_answer(query)
             _implementation.log_agent_run(

@@ -16,7 +16,6 @@ from evaluation.authoritative_evaluator_contract import (
     verify_authoritative_evaluator_contract,
 )
 from training.authoritative_advanced_release_operator import (
-    build_evaluation_evidence_from_config,
     build_governed_cohort,
     build_retrieval_cohort,
     qualify_artifact_authoritatively,
@@ -133,14 +132,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_path=args.output,
         )
     elif args.command == "evaluation-evidence":
-        result = build_evaluation_evidence_from_config(
-            args.config,
-            checkpoint_digest=args.checkpoint_digest,
-            cohort_contract_path=args.cohort_contract,
-            result_receipt_paths=tuple(args.result_receipt),
-            aggregation=args.aggregation,
-            evaluation_receipt_output=args.evaluation_receipt_output,
-            evidence_output=args.evidence_output,
+        # v2 has no cohort-bound builder; publishing without the cohort would weaken the evidence.
+        raise SystemExit(
+            "evaluation-evidence is not supported by release operator v2; "
+            "use training.authoritative_advanced_release_operator_v3"
         )
     elif args.command == "qualify":
         result = qualify_artifact_authoritatively(

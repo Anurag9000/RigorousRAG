@@ -151,7 +151,7 @@ def restore_rng_state(state: Mapping[str, Any]) -> None:
     _require_torch()
     random.setstate(_restore_tuple(state["python"]))
     cpu_bytes = base64.b64decode(state["torch_cpu"], validate=True)
-    torch.set_rng_state(torch.tensor(list(cpu_bytes), dtype=torch.uint8))
+    torch.set_rng_state(torch.tensor(list(cpu_bytes), dtype=torch.uint8).cpu())
     cuda_states = state.get("torch_cuda") or []
     if cuda_states:
         if not torch.cuda.is_available():
@@ -162,7 +162,7 @@ def restore_rng_state(state: Mapping[str, Any]) -> None:
         ]
         if len(decoded) != torch.cuda.device_count():
             raise RuntimeError("CUDA device count differs from checkpoint RNG state")
-        torch.cuda.set_rng_state_all(decoded)
+        torch.cuda.set_rng_state_all([s.cpu() for s in decoded])
     numpy_state = state.get("numpy")
     if numpy_state is not None:
         try:

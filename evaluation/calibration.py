@@ -264,6 +264,20 @@ class HistogramCalibrator:
         self._probabilities = tuple(probabilities)
         return self
 
+    def to_dict(self) -> dict:
+        if self._probabilities is None:
+            raise RuntimeError("calibrator must be fitted before serialization.")
+        return {"bin_count": self.bin_count, "probabilities": list(self._probabilities)}
+
+    @classmethod
+    def from_dict(cls, payload: dict) -> "HistogramCalibrator":
+        calibrator = cls(bin_count=payload["bin_count"])
+        values = tuple(_probability(v, "probability") for v in payload["probabilities"])
+        if len(values) != calibrator.bin_count:
+            raise ValueError("probabilities do not match bin_count.")
+        calibrator._probabilities = values
+        return calibrator
+
     def predict(self, confidence: float) -> float:
         if self._probabilities is None:
             raise RuntimeError("calibrator must be fitted before prediction.")

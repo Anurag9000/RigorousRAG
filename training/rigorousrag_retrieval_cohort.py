@@ -414,18 +414,18 @@ class RetrievalModelAdapter:
         with _RNG_LOCK:
             outer_cpu = torch.get_rng_state().clone()
             outer_cuda = torch.cuda.get_rng_state(self.device).clone() if self.device.type == "cuda" else None
-            torch.set_rng_state(self.cpu_rng)
+            torch.set_rng_state(self.cpu_rng.cpu())
             if self.device.type == "cuda" and self.cuda_rng is not None:
-                torch.cuda.set_rng_state(self.cuda_rng, self.device)
+                torch.cuda.set_rng_state(self.cuda_rng.cpu(), self.device)
             try:
                 yield
             finally:
                 self.cpu_rng = torch.get_rng_state().clone()
                 if self.device.type == "cuda":
                     self.cuda_rng = torch.cuda.get_rng_state(self.device).clone()
-                torch.set_rng_state(outer_cpu)
+                torch.set_rng_state(outer_cpu.cpu())
                 if self.device.type == "cuda" and outer_cuda is not None:
-                    torch.cuda.set_rng_state(outer_cuda, self.device)
+                    torch.cuda.set_rng_state(outer_cuda.cpu(), self.device)
 
     def prepare_view(self, raw_batch: Any, *, device: str) -> Any:
         self._require()

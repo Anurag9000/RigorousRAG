@@ -338,7 +338,7 @@ def run_adaptive_retrieval(
             current = accumulated.get(evidence_id)
             if current is None or _evidence_score(item) > _evidence_score(current):
                 accumulated[evidence_id] = item
-        final_signals = evaluate_evidence(accumulated.values())
+        final_signals = evaluate_evidence(accumulated.values(), query=query)
         traces.append(
             AdaptiveAttemptTrace(
                 attempt=attempt,

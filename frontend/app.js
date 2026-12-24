@@ -211,14 +211,36 @@ function renderMarkdown(container, markdown) {
   }
 }
 
-function appendMessage(text, isUser, warnings = [], persist = true) {
+function retrievalPanel(metadata) {
+  const trace = metadata && Array.isArray(metadata.retrieval_trace) ? metadata.retrieval_trace : [];
+  if (!trace.length) return null;
+  const panel = document.createElement("details");
+  panel.className = "retrieval-trace";
+  const basis = metadata.calibrated
+    ? `calibrated confidence ${Number(metadata.confidence).toFixed(2)}, threshold ${Number(metadata.threshold).toFixed(2)}`
+    : `uncalibrated evidence score ${Number(metadata.evidence_score).toFixed(2)}`;
+  panel.appendChild(textElement("summary", `Retrieval: ${trace.length} attempt(s), ${basis}`));
+  trace.forEach((row, index) => {
+    const failure = row.error_type ? `, failed (${row.error_type})` : "";
+    panel.appendChild(textElement("div",
+      `${index + 1}. ${row.mode} / ${row.reranker}: ${row.passages} passages, sufficiency ${Number(row.sufficiency).toFixed(2)}, ${row.decision}${failure}`));
+  });
+  return panel;
+}
+
+function appendMessage(text, isUser, warnings = [], persist = true, metadata = null) {
   const article = document.createElement("article");
   article.className = `message ${isUser ? "user" : "agent"}`;
   if (!isUser) article.appendChild(textElement("div", "RigorousRAG", "message-label"));
   const body = document.createElement("div");
   if (isUser) body.textContent = text;
   else renderMarkdown(body, text);
+  if (!isUser && metadata && metadata.abstained === true) {
+    article.appendChild(textElement("div", "Abstained: not enough evidence", "abstain-banner"));
+  }
   article.appendChild(body);
+  const panel = isUser ? null : retrievalPanel(metadata);
+  if (panel) article.appendChild(panel);
   if (!isUser && Array.isArray(warnings) && warnings.length) {
     const warningBox = document.createElement("div");
     warningBox.className = "warnings";
@@ -227,13 +249,13 @@ function appendMessage(text, isUser, warnings = [], persist = true) {
   }
   chatArea.appendChild(article);
   chatArea.scrollTop = chatArea.scrollHeight;
-  if (persist) persistMessage(text, isUser, warnings);
+  if (persist) persistMessage(text, isUser, warnings, metadata);
 }
 
-function persistMessage(text, isUser, warnings = []) {
+function persistMessage(text, isUser, warnings = [], metadata = null) {
   try {
     const history = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || "[]");
-    history.push({ text: String(text), isUser: Boolean(isUser), warnings: warnings.slice(0, 10) });
+    history.push({ text: String(text), isUser: Boolean(isUser), warnings: warnings.slice(0, 10), metadata });
     sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-100)));
   } catch { sessionStorage.removeItem(HISTORY_KEY); }
 }
@@ -243,7 +265,7 @@ function restoreHistory() {
     const history = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || "[]");
     if (!Array.isArray(history) || !history.length) return;
     clearNode(chatArea);
-    for (const item of history) appendMessage(item.text || "", Boolean(item.isUser), item.warnings || [], false);
+    for (const item of history) appendMessage(item.text || "", Boolean(item.isUser), item.warnings || [], false, item.metadata || null);
   } catch { sessionStorage.removeItem(HISTORY_KEY); }
 }
 
@@ -299,7 +321,7 @@ async function sendQuery() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query, model: modelSelect.value || null }),
     });
-    appendMessage(payload.answer || "No answer was returned.", false, payload.warnings || []);
+    appendMessage(payload.answer || "No answer was returned.", false, payload.warnings || [], true, payload.metadata || null);
     updateCitations(payload.citations || []);
   } catch (error) {
     appendMessage(`Request failed: ${error.message}`, false, error.status === 401 ? ["Enter a valid API key in the top bar."] : []);

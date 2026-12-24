@@ -229,7 +229,75 @@ def analyze_query(query: str) -> QueryAnalysis:
     )
 
 
-def evaluate_evidence(values: Iterable[Any]) -> EvidenceSignals:
+_STOPWORDS = frozenset(
+    "a an and are as at be been but by can did do does for from had has have how "
+    "if in into is it its of on or our so than that the their them then there "
+    "these they this to was we were what when where which who whom why will with "
+    "would you your".split()
+)
+
+
+def _content_terms(text: str) -> set[str]:
+    return {t for t in (m.lower() for m in _TOKEN_RE.findall(text)) if t not in _STOPWORDS}
+
+
+def _row_text(row: Any) -> str:
+    for name in ("quote", "snippet", "text"):
+        value = _attr(row, name, None)
+        if isinstance(value, str) and value.strip():
+            return value[:8_000]
+    return ""
+
+
+def independent_evidence(rows: Iterable[Any]) -> list[Any]:
+    """Drop rows that repeat a passage already present for the same document.
+
+    Dense, sparse-body and sparse-title retrieval return the same words under
+    different identifiers; counting each as separate support inflates sufficiency.
+    Rows without a document or text are all kept, in their original order.
+    """
+
+    items = list(rows)
+
+    def rank(index: int) -> tuple[int, float]:
+        row = items[index]
+        score = _attr(row, "score", None)
+        if score is None:
+            score = _metadata(row).get("fused_score", 0.0)
+        return (-len(_row_text(row)), -_unit(score))
+
+    kept: dict[str, list[str]] = {}
+    dropped: set[int] = set()
+    for index in sorted(range(len(items)), key=rank):
+        doc_id = _attr(items[index], "doc_id", None)
+        text = " ".join(_row_text(items[index]).lower().split())
+        if not isinstance(doc_id, str) or not text:
+            continue
+        seen = kept.setdefault(doc_id, [])
+        if any(f" {text} " in f" {other} " for other in seen):
+            dropped.add(index)
+        else:
+            seen.append(text)
+    return [row for index, row in enumerate(items) if index not in dropped]
+
+
+def _absolute_support(row: Any, query_terms: set[str]) -> float | None:
+    """Query-grounded relevance that does not depend on the other candidates.
+
+    Lexical and cross-encoder scores are normalized against the best candidate, so
+    the top row scores 1.0 however irrelevant it is. Returns None when the row has
+    neither text nor a dense score to judge it by.
+    """
+
+    text = _row_text(row)
+    dense = _unit(_metadata(row).get("dense_score", _attr(row, "dense_score", 0.0)))
+    if not text:
+        return dense if dense > 0.0 else None
+    coverage = len(query_terms & _content_terms(text)) / len(query_terms)
+    return max(coverage, dense)
+
+
+def evaluate_evidence(values: Iterable[Any], *, query: str | None = None) -> EvidenceSignals:
     if isinstance(values, (str, bytes, bytearray)):
         raise ValueError("evidence must be an iterable of evidence records.")
     try:
@@ -238,11 +306,13 @@ def evaluate_evidence(values: Iterable[Any]) -> EvidenceSignals:
         raise ValueError("evidence is not safely iterable.") from exc
     if len(rows) > _MAX_EVIDENCE:
         rows = rows[:_MAX_EVIDENCE]
+    rows = independent_evidence(rows)
     scores: list[float] = []
     documents: set[str] = set()
     kinds: set[str] = set()
     provenance = 0
     generations = 0
+    query_terms = _content_terms(query[:_MAX_QUERY_CHARS]) if isinstance(query, str) else set()
     for row in rows:
         metadata = _metadata(row)
         raw_score = _attr(row, "score", None)
@@ -251,7 +321,12 @@ def evaluate_evidence(values: Iterable[Any]) -> EvidenceSignals:
                 raw_score = metadata.get("fused_score", metadata.get("relevance", 0.0))
             except Exception:
                 raw_score = 0.0
-        scores.append(_unit(raw_score))
+        score = _unit(raw_score)
+        if query_terms:
+            support = _absolute_support(row, query_terms)
+            if support is not None:
+                score = min(score, support)
+        scores.append(score)
         doc_id = _attr(row, "doc_id", None)
         if isinstance(doc_id, str) and doc_id.strip():
             documents.add(doc_id.strip()[:200])
